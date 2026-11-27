@@ -29,6 +29,13 @@ export function getSupabaseClient(): SupabaseClient {
       persistSession: false,
       autoRefreshToken: false,
     },
+    global: {
+      fetch: (url, options = {}) =>
+        fetch(url, {
+          ...options,
+          signal: options.signal ?? AbortSignal.timeout(4000),
+        }),
+    },
   });
 
   return _client;

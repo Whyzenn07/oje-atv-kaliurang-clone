@@ -35,6 +35,39 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // ─── Layer 1b: Origin / CSRF Guard ───────────────────────────────────────
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      const originHost = new URL(origin).hostname;
+      const reqHost = (
+        request.headers.get("x-forwarded-host") ||
+        request.headers.get("host") ||
+        ""
+      )
+        .split(":")[0]
+        .trim();
+      const isAllowedOrigin =
+        originHost === reqHost ||
+        originHost === "localhost" ||
+        originHost === "127.0.0.1" ||
+        originHost.endsWith(".vercel.app") ||
+        originHost.endsWith("wisatamerapi.id") ||
+        originHost.endsWith("wisatalavatourmerapi.id");
+      if (!isAllowedOrigin) {
+        return NextResponse.json(
+          { success: false, error: "Origin request tidak diizinkan." },
+          { status: 403 }
+        );
+      }
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Origin header tidak valid." },
+        { status: 403 }
+      );
+    }
+  }
+
   // ─── Layer 2: Body Size Guard (maks 8 KB) ────────────────────────────────
   // Cegah payload bombing / memory exhaustion sebelum parsing
   const contentLength = request.headers.get("content-length");
@@ -126,6 +159,7 @@ export async function POST(request: NextRequest) {
   }
 
   // ─── Layer 7: Cek Kuota Unit per Tanggal (Maks 15 unit/hari) ───────────────
+  let supabaseReachable = true;
   try {
     const { data: existingBookings, error: quotaErr } = await supabase
       .from("bookings")
@@ -133,7 +167,11 @@ export async function POST(request: NextRequest) {
       .eq("tanggal", data.tanggal)
       .neq("status", "CANCELLED");
 
-    if (!quotaErr && existingBookings) {
+    if (quotaErr) {
+      if (/fetch failed|abort|timeout|ENOTFOUND/i.test(quotaErr.message || "")) {
+        supabaseReachable = false;
+      }
+    } else if (existingBookings) {
       const bookedUnits = existingBookings.reduce((sum, item) => sum + (item.jumlah || 0), 0);
       if (bookedUnits + data.jumlah > MAX_UNITS_PER_DAY) {
         const remaining = Math.max(0, MAX_UNITS_PER_DAY - bookedUnits);
@@ -149,6 +187,7 @@ export async function POST(request: NextRequest) {
       }
     }
   } catch (err) {
+    supabaseReachable = false;
     console.warn("[API/booking] Quota check warning:", err);
   }
 
@@ -172,6 +211,10 @@ export async function POST(request: NextRequest) {
     .filter(Boolean)
     .join(" - ");
 
+  if (!supabaseReachable) {
+    bookingId = humanBookingCode;
+    createdAt = new Date().toISOString();
+  } else {
   try {
     let { data: inserted, error: dbError } = await supabase
       .from("bookings")
@@ -288,6 +331,7 @@ export async function POST(request: NextRequest) {
     console.warn("[API/booking] Supabase connection error, using fallback ID:", err);
     bookingId = humanBookingCode;
     createdAt = new Date().toISOString();
+  }
   }
 
   // ─── Layer 9: Kirim Email Notifikasi Admin & Sinkronisasi ke Google Sheets ──

@@ -1,5 +1,3 @@
-"use client";
-
 import { CONTACT } from "@/lib/constants";
 import { WhatsAppIcon } from "@/components/SocialIcons";
 

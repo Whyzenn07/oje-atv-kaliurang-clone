@@ -1,5 +1,3 @@
-"use client";
-
 import Image from "next/image";
 import { MapPin, Clock, Navigation, Phone } from "lucide-react";
 import { CONTACT, SITE_ASSETS } from "@/lib/constants";

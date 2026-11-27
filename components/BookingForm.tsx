@@ -159,6 +159,11 @@ export default function BookingForm() {
     errors.tanggal = "Tanggal tidak boleh di masa lalu";
 
   if (touched.jam && !form.jam.trim()) errors.jam = "Pilih jam keberangkatan";
+  else if (form.paket && form.paket.includes("Sunrise") && !form.jam.startsWith("04:30")) {
+    errors.jam = "Paket Sunrise wajib memilih jam 04:30 WIB (Khusus Sunrise)";
+  } else if (form.paket && !form.paket.includes("Sunrise") && form.jam.startsWith("04:30")) {
+    errors.jam = "Jam 04:30 WIB khusus Paket Sunrise. Pilih jam 06:00 – 16:00 WIB";
+  }
 
   if (!isPesertaValidInt) {
     errors.jumlahPeserta = "Jumlah peserta harus antara 1 sampai 60 orang";
@@ -166,6 +171,8 @@ export default function BookingForm() {
 
   if (!isJumlahValidInt) {
     errors.jumlah = `Jumlah Jeep harus antara 1 sampai ${MAX_UNITS_PER_DAY} unit`;
+  } else if (qty < minRequiredJeeps) {
+    errors.jumlah = `Untuk ${pesertaQty} peserta wajib minimal ${minRequiredJeeps} unit Jeep (1 Jeep maks. ${MAX_PASSENGERS_PER_JEEP} penumpang)`;
   } else if (remainingSlots === 0) {
     errors.jumlah = "Kuota Jeep tanggal ini sudah penuh (0 unit tersisa)";
   } else if (remainingSlots !== null && qty > remainingSlots) {
@@ -193,7 +200,11 @@ export default function BookingForm() {
         setForm((prev) => ({
           ...prev,
           paket: pkg,
-          jam: pkg.includes("Sunrise") ? "04:30 WIB (Khusus Sunrise)" : prev.jam,
+          jam: pkg.includes("Sunrise")
+            ? "04:30 WIB (Khusus Sunrise)"
+            : prev.jam.startsWith("04:30")
+            ? "08:00 WIB"
+            : prev.jam,
         }));
         setTouched((prev) => ({ ...prev, paket: false }));
       }
@@ -309,8 +320,16 @@ export default function BookingForm() {
         setLoadingTanggal(null);
       }
     }
-    if (name === "paket" && value.includes("Sunrise")) {
-      setForm((prev) => ({ ...prev, paket: value, jam: "04:30 WIB (Khusus Sunrise)" }));
+    if (name === "paket") {
+      setForm((prev) => ({
+        ...prev,
+        paket: value,
+        jam: value.includes("Sunrise")
+          ? "04:30 WIB (Khusus Sunrise)"
+          : prev.jam.startsWith("04:30")
+          ? "08:00 WIB"
+          : prev.jam,
+      }));
       return;
     }
     setForm((prev) => ({ ...prev, [name]: value }));
@@ -816,11 +835,20 @@ export default function BookingForm() {
                   required
                   className={`${inputClass(errors.jam)} h-[50px] sm:h-[54px] cursor-pointer`}
                 >
-                  {DEPARTURE_TIMES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
+                  {DEPARTURE_TIMES.map((t) => {
+                    const isSunriseTime = t.startsWith("04:30");
+                    const isSunrisePkg = form.paket.includes("Sunrise");
+                    const isDisabled = form.paket
+                      ? isSunrisePkg
+                        ? !isSunriseTime
+                        : isSunriseTime
+                      : false;
+                    return (
+                      <option key={t} value={t} disabled={isDisabled}>
+                        {t}
+                      </option>
+                    );
+                  })}
                 </select>
                 {errors.jam && <p className="text-red-600 text-xs font-medium">{errors.jam}</p>}
               </div>

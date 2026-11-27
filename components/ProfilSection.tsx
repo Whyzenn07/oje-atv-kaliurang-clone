@@ -1,5 +1,3 @@
-"use client";
-
 import Image from "next/image";
 import { SITE_ASSETS, WA_ORDER_LINK } from "@/lib/constants";
 

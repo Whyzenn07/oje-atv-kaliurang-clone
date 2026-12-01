@@ -7,7 +7,8 @@
  * - Validasi ketat URL HTTPS script.google.com (cegah SSRF)
  * - Secret diverifikasi di Apps Script via body JSON
  * - Sanitasi Spreadsheet Formula Injection (=, +, -, @, tab, CR)
- * - Timeout 5 detik agar tidak menghambat response booking customer
+ * - Dipanggil dari background task (after) sehingga tidak menghambat response booking customer
+ * - Timeout 8 detik per percobaan + 1x retry (Apps Script men-dedupe berdasarkan Kode Booking)
  */
 import type { BookingInput } from "./validations";
 import { getPackageUnitPrice } from "./constants";
@@ -19,7 +20,8 @@ export type SheetBookingPayload = BookingInput & {
   created_at: string;
 };
 
-const SHEET_TIMEOUT_MS = 5_000;
+const SHEET_TIMEOUT_MS = 8_000;
+const SHEET_MAX_ATTEMPTS = 2;
 
 /**
  * Cegah Spreadsheet/Excel Formula Injection pada sel teks bebas.
@@ -89,36 +91,47 @@ export async function appendBookingToGoogleSheets(
     bookingId: sanitizeSheetCell(booking.bookingId),
   };
 
-  try {
-    const response = await fetch(webhookUrl.toString(), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-      redirect: "follow",
-      signal: AbortSignal.timeout(SHEET_TIMEOUT_MS),
-    });
+  // Apps Script mengunci penulisan (LockService) sehingga saat ramai bisa timeout.
+  // Retry aman karena Apps Script men-dedupe berdasarkan Kode Booking.
+  const NON_RETRYABLE = /unauthorized|secret not configured|empty request/i;
+  let lastError = "Unknown error";
 
-    const text = await response.text();
-    let parsedBody: { ok?: boolean; error?: string } | null = null;
+  for (let attempt = 1; attempt <= SHEET_MAX_ATTEMPTS; attempt++) {
     try {
-      parsedBody = JSON.parse(text) as { ok?: boolean; error?: string };
-    } catch {
-      parsedBody = null;
+      const response = await fetch(webhookUrl.toString(), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+        redirect: "follow",
+        signal: AbortSignal.timeout(SHEET_TIMEOUT_MS),
+      });
+
+      const text = await response.text();
+      let parsedBody: { ok?: boolean; error?: string } | null = null;
+      try {
+        parsedBody = JSON.parse(text) as { ok?: boolean; error?: string };
+      } catch {
+        parsedBody = null;
+      }
+
+      if (response.ok && !(parsedBody && parsedBody.ok === false)) {
+        return { success: true };
+      }
+
+      lastError = parsedBody?.error || `HTTP ${response.status}`;
+      if (NON_RETRYABLE.test(lastError)) break;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : "Unknown error";
     }
 
-    if (!response.ok || (parsedBody && parsedBody.ok === false)) {
-      const reason = parsedBody?.error || `HTTP ${response.status}`;
-      console.warn("[Sheets] Gagal kirim ke Google Sheets:", reason);
-      return { success: false, error: reason };
+    console.warn(`[Sheets] Percobaan ${attempt}/${SHEET_MAX_ATTEMPTS} gagal:`, lastError);
+    if (attempt < SHEET_MAX_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, 400 + Math.floor(Math.random() * 800)));
     }
-
-    return { success: true };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    console.warn("[Sheets] Error koneksi Google Sheets:", message);
-    return { success: false, error: message };
   }
+
+  return { success: false, error: lastError };
 }
 

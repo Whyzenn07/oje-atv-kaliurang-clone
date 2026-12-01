@@ -7,27 +7,27 @@ const faqs = [
   {
     question: "Ini nanti dijemput atau ada titik kumpulnya ya min?",
     answer:
-      "Kalau menginap di area Kaliurang (terjangkau) bisa langsung jemput pakai Jeep tanpa biaya tambahan. Jika di luar area tersebut, nanti bisa menggunakan jasa antar-jemput atau bertemu langsung di basecamp kami.",
+      "Kalau menginap di area Kaliurang (terjangkau) bisa langsung jemput pakai Jeep. Jika di luar itu nanti bisa pakai jasa antar jemput atau bertemu langsung di basecamp kami.",
   },
   {
     question: "Apakah harga sudah termasuk dokumentasi?",
     answer:
-      "Belum termasuk paket fotografer profesional, tapi jika sekadar dokumentasi foto & video menggunakan HP pribadi nanti bisa dibantu langsung oleh driver kami di setiap spot wisata. Jika ingin dokumentasi foto kamera & drone, silakan tulis di kolom Tambahan saat mengisi Form Booking.",
+      "Belum, tapi jika sekadar dokumentasi pakai HP pribadi nanti bisa dibantu driver. Jika butuh foto & drone, tulis di kolom Tambahan saat mengisi Form Booking.",
   },
   {
     question: "Apakah anak satu tahun boleh ikut min?",
     answer:
-      "Boleh dong! Kapasitas 1 unit Jeep maksimal untuk 4 penumpang dewasa (+1 balita masih bisa ikut dengan nyaman didampingi orang tua).",
+      "Boleh. Satu Jeep maksimal 4 penumpang (+1 balita masih bisa).",
   },
   {
     question: "Apakah di basecamp tersedia toilet & tempat ibadah?",
     answer:
-      "Ya, tersedia lengkap. Di basecamp kami tersedia area parkir luas, toilet bersih, kamar bilas, dan mushola/tempat ibadah.",
+      "Ya, tersedia.",
   },
   {
     question: "Free jas hujan ngga min?",
     answer:
-      "Untuk jas hujan beli sendiri yaa, nanti di sekitar lokasi basecamp banyak yang menjual dengan harga terjangkau apabila turun hujan atau ingin basah-basahan di Kali Kuning.",
+      "Untuk jas hujan beli sendiri ya, nanti di lokasi banyak yang jual.",
   },
 ];
 

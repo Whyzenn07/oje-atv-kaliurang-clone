@@ -28,6 +28,11 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(self), payment=()",
   },
+  // Isolasi browsing context; "allow-popups" agar link WhatsApp & Turnstile tetap bisa membuka jendela
+  {
+    key: "Cross-Origin-Opener-Policy",
+    value: "same-origin-allow-popups",
+  },
   // Content Security Policy — sumber konten yang diizinkan
   {
     key: "Content-Security-Policy",
@@ -54,6 +59,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   images: {
     qualities: [75, 85],
+    // AVIF lebih kecil dari WebP (mempercepat LCP); browser lama otomatis dapat WebP
+    formats: ["image/avif", "image/webp"],
   },
   allowedDevOrigins: ["127.0.0.1", "localhost", "192.168.1.215"],
 

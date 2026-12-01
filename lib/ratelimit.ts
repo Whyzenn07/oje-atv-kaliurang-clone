@@ -103,3 +103,68 @@ export function cleanupRateLimitStore(): void {
     }
   }
 }
+
+
+// ─────────────────────────────────────────────────────────────────────────
+// Pembatasan terpisah untuk alur booking (dipakai app/api/booking/route.ts)
+// ─────────────────────────────────────────────────────────────────────────
+
+const attemptStore = new Map<string, RateLimitEntry>();
+const MAX_ATTEMPTS_PER_IP = 20; // percobaan POST valid-bentuk per IP per jam (termasuk tanggal penuh)
+
+/**
+ * Batas percobaan longgar: menghitung SETIAP request yang lolos validasi,
+ * termasuk yang berakhir 409 (tanggal penuh). Mencegah penyalahgunaan query DB
+ * tanpa mengunci pelanggan sah yang mencari tanggal kosong.
+ * @returns true jika sudah melewati batas (harus ditolak)
+ */
+export function isAttemptLimited(ip: string): boolean {
+  const now = Date.now();
+  if (attemptStore.size > CLEANUP_THRESHOLD) {
+    for (const [key, entry] of attemptStore.entries()) {
+      if (now > entry.resetAt) attemptStore.delete(key);
+    }
+  }
+  const entry = attemptStore.get(ip);
+  if (!entry || now > entry.resetAt) {
+    attemptStore.set(ip, { count: 1, resetAt: now + WINDOW_MS });
+    return false;
+  }
+  if (entry.count >= MAX_ATTEMPTS_PER_IP) return true;
+  entry.count++;
+  return false;
+}
+
+/**
+ * Cek (tanpa menambah hitungan) apakah kuota booking sukses per-IP / global sudah habis.
+ */
+export function peekRateLimited(ip: string): boolean {
+  const now = Date.now();
+  if (now > globalResetAt) {
+    globalCount = 0;
+    globalResetAt = now + WINDOW_MS;
+  }
+  if (globalCount >= MAX_REQUESTS_GLOBAL) return true;
+  const entry = store.get(ip);
+  if (entry && now <= entry.resetAt && entry.count >= MAX_REQUESTS_PER_IP) return true;
+  return false;
+}
+
+/**
+ * Catat 1 booking sukses untuk IP ini (dipanggil setelah booking benar-benar tercatat).
+ */
+export function recordBookingHit(ip: string): void {
+  const now = Date.now();
+  if (store.size > CLEANUP_THRESHOLD) cleanupRateLimitStore();
+  if (now > globalResetAt) {
+    globalCount = 0;
+    globalResetAt = now + WINDOW_MS;
+  }
+  const entry = store.get(ip);
+  if (!entry || now > entry.resetAt) {
+    store.set(ip, { count: 1, resetAt: now + WINDOW_MS });
+  } else {
+    entry.count++;
+  }
+  globalCount++;
+}

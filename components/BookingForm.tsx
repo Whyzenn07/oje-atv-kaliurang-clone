@@ -64,6 +64,14 @@ declare global {
 
 const emptySubscribe = () => () => {};
 
+/** Kunci unik per percobaan kirim: retry jaringan memakai kunci yang sama sehingga tidak menggandakan booking */
+function newIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 /** Sanitasi input: hapus karakter berbahaya & batasi panjang */
 function sanitize(str: string, maxLen = 200): string {
   return str
@@ -111,6 +119,18 @@ export default function BookingForm() {
   const turnstileWidgetIdRef = useRef<string | null>(null);
 
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const receiptRef = useRef<HTMLDivElement | null>(null);
+  const idemRef = useRef<{ fp: string; key: string }>({ fp: "", key: "" });
+
+  // Setelah booking sukses, gulir otomatis ke kartu resi. Penting di HP/iOS/in-app browser:
+  // popup WhatsApp sering diblokir, sementara form di bawah tiba-tiba kosong.
+  useEffect(() => {
+    if (!receipt) return;
+    const timer = setTimeout(() => {
+      receiptRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [receipt]);
 
   // Parse unit Jeep & peserta count safely
   const parsedJumlahRaw = Number(form.jumlah);
@@ -402,29 +422,58 @@ export default function BookingForm() {
       ? `Rp ${(selectedPrice * qty).toLocaleString("id-ID")}`
       : "-";
 
+    const payload = {
+      nama: safeName,
+      whatsapp: safeWA,
+      kotaAsal: safeKota,
+      paket: form.paket,
+      tanggal: form.tanggal,
+      jam: safeJam,
+      jumlahPeserta: pesertaQty,
+      jumlah: qty,
+      catatan: safeCatatan || null,
+    };
+
+    // Data sama -> kunci sama (retry aman); data berubah -> kunci baru
+    const fingerprint = JSON.stringify(payload);
+    if (idemRef.current.fp !== fingerprint) {
+      idemRef.current = { fp: fingerprint, key: newIdempotencyKey() };
+    }
+
     try {
       const response = await fetch("/api/booking", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idemRef.current.key,
+        },
         body: JSON.stringify({
-          nama: safeName,
-          whatsapp: safeWA,
-          kotaAsal: safeKota,
-          paket: form.paket,
-          tanggal: form.tanggal,
-          jam: safeJam,
-          jumlahPeserta: pesertaQty,
-          jumlah: qty,
-          catatan: safeCatatan || null,
+          ...payload,
           website: websiteHoneypot,
           turnstileToken: turnstileToken || undefined,
         }),
       });
 
-      const result = await response.json();
+      // Respons gateway 502/504 berupa HTML, jangan sampai memicu crash parse JSON
+      let result: {
+        success?: boolean;
+        error?: string;
+        bookingCode?: string;
+        bookingId?: string;
+      } | null = null;
+      try {
+        result = await response.json();
+      } catch {
+        result = null;
+      }
 
-      if (!response.ok || !result.success) {
-        setApiError(result.error || "Terjadi kesalahan. Silakan coba lagi.");
+      if (!response.ok || !result?.success) {
+        setApiError(
+          result?.error ||
+            (response.status >= 500
+              ? "Server sedang sibuk atau koneksi terputus. Silakan kirim ulang; jika ragu, hubungi admin via WhatsApp."
+              : "Terjadi kesalahan. Silakan coba lagi.")
+        );
         resetTurnstile();
         setSubmitted(false);
         return;
@@ -477,6 +526,7 @@ export default function BookingForm() {
         catatan: "",
       });
       setTouched({});
+      idemRef.current = { fp: "", key: "" };
       resetTurnstile();
 
       setTimeout(() => {
@@ -585,7 +635,10 @@ export default function BookingForm() {
 
         {/* Booking Receipt Card (Ticket) */}
         {receipt && (
-          <div className="bg-white border border-gray-200 rounded-2xl p-5 sm:p-8 shadow-sm flex flex-col gap-5">
+          <div
+            ref={receiptRef}
+            className="scroll-mt-24 bg-white border border-gray-200 rounded-2xl p-5 sm:p-8 shadow-sm flex flex-col gap-5"
+          >
             <div className="flex flex-col items-center text-center gap-2 pb-4 border-b border-dashed border-gray-300">
               <span className="text-xs font-extrabold tracking-widest uppercase text-green-700">
                 Booking Tercatat

@@ -45,6 +45,8 @@ export function getSupabaseClient(): SupabaseClient {
 export const supabase = {
   from: (...args: Parameters<SupabaseClient["from"]>) =>
     getSupabaseClient().from(...args),
+  rpc: (fn: string, args?: Record<string, unknown>) =>
+    getSupabaseClient().rpc(fn, args),
 };
 
 // Type untuk data booking yang masuk dari form (9 field lengkap)

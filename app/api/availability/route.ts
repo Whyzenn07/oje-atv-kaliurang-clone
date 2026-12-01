@@ -1,12 +1,17 @@
 /**
  * app/api/availability/route.ts
  * GET /api/availability?tanggal=YYYY-MM-DD
- * Mengecek sisa slot ATV per hari secara real-time sebelum user submit form.
+ * Mengecek sisa slot Jeep per hari secara real-time sebelum user submit form.
  * Jika Supabase belum dikonfigurasi/paused, mengembalikan fallback agar form tetap bisa dipakai.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { MAX_UNITS_PER_DAY, getTodayJakartaDateString } from "@/lib/constants";
+
+// Micro-cache di Edge CDN: lonjakan klik tanggal yang sama hanya memicu 1 query/5 detik
+const CACHE_PUBLIC_SHORT = "public, s-maxage=5, stale-while-revalidate=10";
+// Batasi jumlah tanggal unik yang bisa di-query (mencegah cache/DB di-spam dengan tanggal acak)
+const MAX_BOOKING_HORIZON_DAYS = 400;
 
 export async function GET(request: NextRequest) {
   const tanggal = request.nextUrl.searchParams.get("tanggal")?.trim() || "";
@@ -19,6 +24,19 @@ export async function GET(request: NextRequest) {
   }
 
   const todayJakarta = getTodayJakartaDateString();
+  const dayMs = Date.parse(`${tanggal}T00:00:00+07:00`);
+  if (Number.isNaN(dayMs)) {
+    return NextResponse.json(
+      { success: false, error: "Tanggal tidak valid." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  if (dayMs - Date.parse(`${todayJakarta}T00:00:00+07:00`) > MAX_BOOKING_HORIZON_DAYS * 86_400_000) {
+    return NextResponse.json(
+      { success: false, error: "Tanggal terlalu jauh ke depan." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   if (tanggal < todayJakarta) {
     return NextResponse.json(
       { success: false, error: "Tanggal tidak boleh di masa lalu." },
@@ -43,7 +61,7 @@ export async function GET(request: NextRequest) {
           remaining: null,
           source: "fallback",
         },
-        { status: 200, headers: { "Cache-Control": "no-store" } }
+        { status: 200, headers: { "Cache-Control": CACHE_PUBLIC_SHORT } }
       );
     }
 
@@ -59,7 +77,7 @@ export async function GET(request: NextRequest) {
         remaining,
         source: "supabase",
       },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      { status: 200, headers: { "Cache-Control": CACHE_PUBLIC_SHORT } }
     );
   } catch (err) {
     console.warn("[API/availability] Availability check warning:", err);
@@ -72,7 +90,7 @@ export async function GET(request: NextRequest) {
         remaining: null,
         source: "fallback",
       },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      { status: 200, headers: { "Cache-Control": CACHE_PUBLIC_SHORT } }
     );
   }
 }

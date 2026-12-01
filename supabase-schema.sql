@@ -84,3 +84,98 @@ CREATE TRIGGER trg_bookings_updated_at
 --        jumlah AS jumlah_jeep, jumlah_peserta, estimasi_total, catatan, status, created_at
 -- FROM public.bookings
 -- ORDER BY created_at DESC;
+
+
+-- ============================================================
+-- 6. BOOKING ATOMIK (anti race-condition kuota + anti duplikat)
+--    Dipanggil oleh app/api/booking/route.ts via supabase.rpc("create_booking_atomic").
+--    Cek kuota + insert berjalan dalam 1 transaksi dengan advisory lock per tanggal,
+--    sehingga 2 booking bersamaan tidak bisa sama-sama lolos atau saling membatalkan.
+-- ============================================================
+
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(64);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bookings_idempotency_key
+  ON public.bookings (idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION public.create_booking_atomic(
+  p_booking_code     text,
+  p_nama             text,
+  p_whatsapp         text,
+  p_kota_asal        text,
+  p_paket            text,
+  p_tanggal          date,
+  p_jam              text,
+  p_jumlah           integer,
+  p_jumlah_peserta   integer,
+  p_estimasi_total   integer,
+  p_catatan          text,
+  p_ip_address       text,
+  p_idempotency_key  text,
+  p_max_units        integer DEFAULT 15
+) RETURNS jsonb
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  v_booked integer;
+  v_row    public.bookings;
+BEGIN
+  -- Serialkan semua booking untuk tanggal yang sama
+  PERFORM pg_advisory_xact_lock(hashtext('booking:' || p_tanggal::text));
+
+  -- Retry dengan Idempotency-Key yang sama -> kembalikan booking yang sudah ada
+  IF p_idempotency_key IS NOT NULL THEN
+    SELECT * INTO v_row FROM public.bookings WHERE idempotency_key = p_idempotency_key LIMIT 1;
+    IF FOUND THEN
+      RETURN jsonb_build_object(
+        'ok', true,
+        'duplicate', true,
+        'id', v_row.id,
+        'created_at', v_row.created_at,
+        'booking_code', v_row.booking_code
+      );
+    END IF;
+  END IF;
+
+  SELECT COALESCE(SUM(jumlah), 0) INTO v_booked
+  FROM public.bookings
+  WHERE tanggal = p_tanggal AND status <> 'CANCELLED';
+
+  IF v_booked + p_jumlah > p_max_units THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'reason', 'QUOTA_FULL',
+      'remaining', GREATEST(0, p_max_units - v_booked)
+    );
+  END IF;
+
+  INSERT INTO public.bookings (
+    booking_code, nama, whatsapp, kota_asal, paket, tanggal, jam,
+    jumlah, jumlah_peserta, estimasi_total, catatan, status, ip_address, idempotency_key
+  ) VALUES (
+    p_booking_code, p_nama, p_whatsapp, p_kota_asal, p_paket, p_tanggal, p_jam,
+    p_jumlah, p_jumlah_peserta, p_estimasi_total, p_catatan, 'PENDING', p_ip_address, p_idempotency_key
+  )
+  RETURNING * INTO v_row;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'duplicate', false,
+    'id', v_row.id,
+    'created_at', v_row.created_at,
+    'booking_code', v_row.booking_code,
+    'remaining', p_max_units - v_booked - p_jumlah
+  );
+END;
+$$;
+
+-- Hanya service role (API Route server) yang boleh memanggil fungsi ini
+REVOKE ALL ON FUNCTION public.create_booking_atomic(
+  text, text, text, text, text, date, text, integer, integer, integer, text, text, text, integer
+) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.create_booking_atomic(
+  text, text, text, text, text, date, text, integer, integer, integer, text, text, text, integer
+) TO service_role;

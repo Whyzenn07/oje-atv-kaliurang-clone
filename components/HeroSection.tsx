@@ -96,6 +96,7 @@ export default function HeroSection() {
                   isActive ? "scale-105" : "scale-100"
                 }`}
                 priority={index === 0}
+                fetchPriority={index === 0 ? "high" : "auto"}
                 sizes="100vw"
                 quality={85}
               />

@@ -88,7 +88,7 @@ function isEmailAllowed(dedupeKey: string): { allowed: boolean; reason?: string 
  * Kirim notifikasi email ke admin setelah booking baru masuk
  */
 export async function sendBookingNotification(
-  booking: BookingInput & { id: string; created_at: string }
+  booking: BookingInput & { id: string; created_at: string; bookingCode?: string }
 ): Promise<{ success: boolean; error?: string }> {
   // ─── Guard: Email rate limit + deduplication ─────────────────────────────
   const dedupeKey = `${booking.nama.toLowerCase().trim()}|${booking.tanggal}|${booking.paket}|${booking.jumlah}`;
@@ -110,6 +110,9 @@ export async function sendBookingNotification(
   const createdFormatted = new Date(booking.created_at).toLocaleString("id-ID", {
     timeZone: "Asia/Jakarta",
   });
+
+  // Kode yang sama persis dengan yang dilihat customer (resi/WhatsApp/Google Sheets)
+  const displayCode = booking.bookingCode || booking.id.substring(0, 8).toUpperCase();
 
   const normalizedWa = booking.whatsapp.startsWith("0")
     ? `62${booking.whatsapp.slice(1)}`
@@ -143,7 +146,7 @@ export async function sendBookingNotification(
     <div class="header">
       <h1>&#x1F699; Booking Jeep Merapi Baru!</h1>
       <p>Wisata Lava Tour Merapi — Sistem Booking Otomatis</p>
-      <span class="badge">&#x1F4CB; ID: ${booking.id.substring(0, 8).toUpperCase()}</span>
+      <span class="badge">&#x1F4CB; Kode: ${esc(displayCode)}</span>
     </div>
     <div class="body">
       <div class="field">
@@ -153,7 +156,7 @@ export async function sendBookingNotification(
       <div class="field">
         <div class="label">&#x1F4F1; WhatsApp Customer</div>
         <div class="value">
-          <a href="https://wa.me/${esc(normalizedWa)}?text=${encodeURIComponent('Halo Kak ' + booking.nama + ', kami dari Wisata Lava Tour Merapi terkait booking #' + booking.id.substring(0, 8).toUpperCase())}" style="color: #25D366; text-decoration: none; font-weight: bold;">
+          <a href="https://wa.me/${esc(normalizedWa)}?text=${encodeURIComponent('Halo Kak ' + booking.nama + ', kami dari Wisata Lava Tour Merapi terkait booking #' + displayCode)}" style="color: #25D366; text-decoration: none; font-weight: bold;">
             +${esc(normalizedWa)} (Klik untuk Chat WA) &rarr;
           </a>
         </div>
@@ -205,7 +208,7 @@ export async function sendBookingNotification(
     const { error } = await getResend().emails.send({
       from: `Wisata Merapi Booking <${FROM_EMAIL}>`,
       to: [ADMIN_EMAIL],
-      subject: `[BOOKING JEEP] ${oneLine(booking.nama)} — ${tanggalFormatted} (${oneLine(booking.jam)}) — ${oneLine(booking.paket)}`,
+      subject: `[BOOKING JEEP ${oneLine(displayCode)}] ${oneLine(booking.nama)} — ${tanggalFormatted} (${oneLine(booking.jam)}) — ${oneLine(booking.paket)}`,
       html,
     });
 

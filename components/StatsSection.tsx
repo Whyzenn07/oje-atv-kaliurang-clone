@@ -7,8 +7,8 @@ import { SITE_ASSETS } from "@/lib/constants";
 
 const stats = [
   {
-    value: 1112,
-    label: "Pelanggan",
+    value: 6,
+    label: "Pilihan Paket Jeep",
     suffix: "",
     icon: Compass,
     bg: "bg-[#b51b41]",
@@ -16,8 +16,8 @@ const stats = [
     animation: "animate-social-float-1",
   },
   {
-    value: 1550,
-    label: "Jeep Tour Completed",
+    value: 7,
+    label: "Destinasi Lava Tour",
     suffix: "+",
     icon: Briefcase,
     bg: "bg-[#f6a440]",
@@ -25,18 +25,18 @@ const stats = [
     animation: "animate-social-float-2",
   },
   {
-    value: 35,
-    label: "Armada Jeep & Driver",
-    suffix: "+",
+    value: 4,
+    label: "Penumpang per Jeep",
+    suffix: "",
     icon: Users,
     bg: "bg-[#b51b41]",
     glow: "group-hover:shadow-[0_0_35px_rgba(181,27,65,0.75)]",
     animation: "animate-social-float-1",
   },
   {
-    value: 10,
-    label: "Tahun Berpengalaman",
-    suffix: "+",
+    value: 24,
+    label: "Jam Customer Service",
+    suffix: "",
     icon: Trophy,
     bg: "bg-[#f6a440]",
     glow: "group-hover:shadow-[0_0_35px_rgba(246,164,64,0.75)]",
